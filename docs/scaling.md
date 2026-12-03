@@ -84,6 +84,57 @@ Lever, not tested: lowering `containerConcurrency` makes Cloud Run add instances
 and flattens p95, at the price of more cold starts, each of which was 16.5 s here. Setting
 `minScale` to 1 removes the cold start for the first instance at a continuous cost.
 
+## Run 2, after fixing the container start command
+
+Measured 2026-12-03 16:05 to 16:07 UTC against revision `hrag-api-00002-dfg`, same script,
+same levels, same golden set.
+
+**What was wrong.** The image started the server with `uv run uvicorn`. `uv run` re-resolves
+the lock file on every container start, so each cold start rebuilt the local `hrag` wheel and
+downloaded dev tools before the first request could be served. The container log of the
+previous revision shows `Building hrag @ file:///app`, `Downloading ruff (9.8MiB)`,
+`Downloading pygments (1.2MiB)` and `Installed 6 packages` between instance start and
+`Application startup complete`. The start command now runs `/app/.venv/bin/uvicorn` from the
+venv built at image build time, and none of those lines appear.
+
+**Startup, from the container log, instance start to `Application startup complete`:**
+
+| Revision | Instance start | Startup complete | Startup |
+|---|---|---|---|
+| `00001-8gp` (`uv run`) | 15:08:25.447Z | 15:08:31.169Z | 5.72 s |
+| `00002-dfg` (venv) | 16:04:48.906Z | 16:04:52.128Z | 3.22 s |
+| `00002-dfg`, second instance under load | 16:07:30.252Z | 16:07:33.394Z | 3.14 s |
+
+**Results:**
+
+| Concurrency | Requests | OK | Errors | p50 | p95 | max | Throughput |
+|---|---|---|---|---|---|---|---|
+| 1 | 20 | 20 | 0 | 1865 ms | 4416 ms | 4423 ms | 0.44 req/s |
+| 10 | 100 | 100 | 0 | 2126 ms | 4222 ms | 7383 ms | 3.43 req/s |
+| 40 | 200 | 199 | 1 (HTTP 500) | 4549 ms | 7081 ms | 9993 ms | 7.44 req/s |
+
+**Change at 40 in flight:** p95 10713 ms to 7081 ms, max 16862 ms to 9993 ms, throughput
+6.42 to 7.44 req/s. At 1 and 10 in flight the p50 is unchanged within noise and the p95 at
+concurrency 1 moved the wrong way on 20 requests, which is too small a sample to read.
+
+The startup fix accounts for 2.5 s. It does not account for the rest of the tail: most of the
+worst-case latency in run 1 was queueing behind a saturated instance and the generation call
+itself, not container startup.
+
+**The one error, and the real ceiling.** One request of 199 at concurrency 40 returned HTTP
+500. The container log gives the cause:
+
+```
+google.genai.errors.ClientError: 429 RESOURCE_EXHAUSTED
+```
+
+That is Vertex AI refusing the generation call, not Cloud Run refusing the request. Under
+load the model quota breaks before the service does. Two defects follow from it, both open:
+a retryable upstream 429 is returned to the client as an opaque 500 with no `Retry-After`,
+and there is no retry with backoff around the generation call.
+
+Instances: 312 of 320 requests on one instance, 8 on a second that started 18 s into the
+40-concurrency level.
 ## Failure mode at the ceiling
 
 The ceiling of the current configuration is 2 instances times 80 concurrent requests, so
