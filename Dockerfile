@@ -21,4 +21,7 @@ USER hrag
 
 EXPOSE 8080
 
-CMD ["uv", "run", "uvicorn", "hrag.api:app", "--host", "0.0.0.0", "--port", "8080"]
+# Start uvicorn from the venv built above. `uv run` re-resolved the lock file on every
+# container start, which added about 16 s to a measured cold start and pulled dev tools
+# (ruff) in at boot. See docs/scaling.md.
+CMD ["/app/.venv/bin/uvicorn", "hrag.api:app", "--host", "0.0.0.0", "--port", "8080"]
