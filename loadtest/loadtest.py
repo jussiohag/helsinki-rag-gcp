@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 URL = "https://hrag-api-kt56pse6fa-lz.a.run.app"
-MAX_TOTAL_REQUESTS = 600  # hard cost cap across every run, debugging included
+MAX_TOTAL_REQUESTS = 1000  # hard cost cap across every run, debugging included (raised from 600 for the post-fix re-measurement)
 MAX_CONCURRENCY = 40
 MAX_REQUESTS_PER_LEVEL = 300
 MAX_LEVELS = 5
