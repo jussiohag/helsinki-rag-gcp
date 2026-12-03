@@ -1,3 +1,8 @@
+from types import SimpleNamespace
+
+import pytest
+
+from hrag import generator
 from hrag.generator import GeminiGenerator, TemplateGenerator
 from hrag.ports import Passage
 
@@ -69,3 +74,41 @@ def test_gemini_generator_drops_unknown_citations():
 def test_gemini_generator_default_model_name():
     generator = GeminiGenerator(client=FakeClient("x"))
     assert generator.model_name == "gemini-2.5-flash"
+
+
+class _FlakyClient:
+    """Raises a 429 for the first `failures` calls, then answers."""
+
+    def __init__(self, failures: int) -> None:
+        self.failures = failures
+        self.calls = 0
+
+    def generate_content(self, prompt: str):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise RuntimeError(
+                "429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'status': 'RESOURCE_EXHAUSTED'}}"
+            )
+        return SimpleNamespace(text="Kallion kirjasto [1]")
+
+
+def test_retries_a_429_then_succeeds(monkeypatch):
+    monkeypatch.setattr(generator.time, "sleep", lambda _s: None)
+    client = _FlakyClient(failures=2)
+    gen = generator.GeminiGenerator(client=client)
+
+    answer = gen.generate("Missä on kirjasto?", [Passage(id="1", title="Kallio", text="Kallion kirjasto", source_url="", score=1)])
+
+    assert client.calls == 3
+    assert answer.citations == ("1",)
+
+
+def test_gives_up_as_upstream_busy_not_as_a_crash(monkeypatch):
+    monkeypatch.setattr(generator.time, "sleep", lambda _s: None)
+    client = _FlakyClient(failures=99)
+    gen = generator.GeminiGenerator(client=client)
+
+    with pytest.raises(generator.UpstreamBusy):
+        gen.generate("Missä on kirjasto?", [Passage(id="1", title="Kallio", text="Kallion kirjasto", source_url="", score=1)])
+
+    assert client.calls == generator.MAX_GENERATE_ATTEMPTS

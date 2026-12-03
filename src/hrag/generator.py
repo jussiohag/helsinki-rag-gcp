@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from typing import Any, Protocol
 
 from hrag.ports import Answer, Passage
@@ -16,6 +17,17 @@ DEFAULT_MODEL = "gemini-2.5-flash"
 REGION = "europe-north1"
 
 CITATION_RE = re.compile(r"\[([A-Za-z0-9_-]+)\]")
+
+# Vertex AI answers 429 RESOURCE_EXHAUSTED when the model quota is crossed, which a load
+# test at 40 concurrent requests does hit. It is retryable, so retry it here instead of
+# letting the caller see a 500. See docs/scaling.md.
+MAX_GENERATE_ATTEMPTS = 3
+RETRY_BACKOFF_S = (0.5, 1.5)  # one entry per retry after the first attempt
+
+
+class UpstreamBusy(RuntimeError):
+    """The model refused the call for quota reasons and the retries ran out."""
+
 
 SYSTEM_PROMPT = (
     "You are a Helsinki public-service assistant. Answer only from the passages "
@@ -61,12 +73,34 @@ class GeminiGenerator:
             return Answer(text=NO_ANSWER_TEXT, citations=(), model=self.model_name, no_answer=True)
 
         prompt = _build_prompt(question, passages)
-        response = self._get_client().generate_content(prompt)
+        response = self._generate_with_retry(prompt)
         text = _extract_text(response)
 
         valid_ids = {p.id for p in passages}
         cited = tuple(dict.fromkeys(m for m in CITATION_RE.findall(text) if m in valid_ids))
         return Answer(text=text, citations=cited, model=self.model_name, no_answer=False)
+
+    def _generate_with_retry(self, prompt: str) -> Any:
+        client = self._get_client()
+        for attempt in range(MAX_GENERATE_ATTEMPTS):  # bounded: MAX_GENERATE_ATTEMPTS
+            try:
+                return client.generate_content(prompt)
+            except Exception as exc:  # noqa: BLE001 - the client's error type is not importable here
+                last = exc
+                if not _is_rate_limit(exc) or attempt == MAX_GENERATE_ATTEMPTS - 1:
+                    break
+                time.sleep(RETRY_BACKOFF_S[attempt])
+        if _is_rate_limit(last):
+            raise UpstreamBusy(f"model quota exhausted after {MAX_GENERATE_ATTEMPTS} attempts") from last
+        raise last
+
+
+def _is_rate_limit(exc: BaseException) -> bool:
+    """True for a 429 from the model API, whichever client raised it."""
+    if getattr(exc, "code", None) == 429:
+        return True
+    text = str(exc)
+    return "429" in text and "RESOURCE_EXHAUSTED" in text
 
 
 def _build_prompt(question: str, passages: list[Passage]) -> str:

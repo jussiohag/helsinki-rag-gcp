@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from hrag.config import Adapters, build_adapters
+from hrag.generator import UpstreamBusy
 from hrag.ports import Passage, Turn
 
 app = FastAPI(title="helsinki-rag")
@@ -87,7 +88,28 @@ def ask(req: AskRequest, adapters: Adapters = Depends(get_adapters)) -> AskRespo
     latency["retrieve"] = _elapsed_ms(retrieve_start)
 
     generate_start = time.perf_counter()
-    answer = adapters.generator.generate(req.question, passages)
+    try:
+        answer = adapters.generator.generate(req.question, passages)
+    except UpstreamBusy as exc:
+        latency["generate"] = _elapsed_ms(generate_start)
+        turn = Turn(
+            turn_id=turn_id,
+            channel=req.channel,
+            language=req.language,
+            question_hash=question_hash,
+            passage_ids=[p.id for p in passages],
+            model="",
+            guard="ok",
+            outcome="upstream_busy",
+        )
+        _write_turn(adapters, turn, latency, total_start)
+        # The model quota, not this service, is the thing that ran out. Say so, and say
+        # when to come back, instead of returning an opaque 500.
+        raise HTTPException(
+            status_code=503,
+            detail="the answer model is rate limited, retry shortly",
+            headers={"Retry-After": "2"},
+        ) from exc
     latency["generate"] = _elapsed_ms(generate_start)
 
     turn = Turn(
