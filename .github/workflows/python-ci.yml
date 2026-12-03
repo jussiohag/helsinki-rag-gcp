@@ -27,5 +27,8 @@ jobs:
         run: make test
 
       # Fails the build when hit_at_5 or citation_ok is below the thresholds in the harness.
+      # Runs even when unit tests fail, because tests/test_eval.py asserts the same thresholds
+      # and would otherwise hide the gate's own output (metric table and missed questions).
       - name: Quality gate
+        if: ${{ !cancelled() }}
         run: make eval
