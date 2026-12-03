@@ -5,10 +5,16 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Question-answering service over Helsinki's public service points. Ask in
-plain language, get a grounded answer with citations. Runs on Cloud Run,
-Vertex AI Search and Gemini in europe-north1, with an evaluation gate in CI
-and a per-stage latency budget. Everything also runs locally with no cloud
-account.
+plain language, get a grounded answer with citations. Runs on Cloud Run in
+europe-north1 with Gemini on Vertex AI for generation, an evaluation gate in CI
+and a per-stage latency budget. The deployed revision retrieves from the local
+in-process index; the Vertex AI Search retriever is implemented and switchable
+with `HRAG_RETRIEVER=vertex`. Measured numbers under load are in
+[`docs/scaling.md`](docs/scaling.md). Everything also runs locally with no
+cloud account.
+
+Evidence: [load test and scaling results](docs/scaling.md) and
+[delivery pipeline with the eval gate](docs/pipeline.md).
 
 ## Features
 
