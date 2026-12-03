@@ -16,6 +16,11 @@ protects answer quality is the eval gate in `python-ci.yml`. Deployment is manua
 | Security and build | `ci.yml` | Secrets (gitleaks), Semgrep findings, HIGH or CRITICAL CVEs in the tree and the Docker image (Trivy), a Dockerfile that does not build, GPL-family Python licences |
 | Dependency review | `dependency-review.yml` | New dependencies with known high severity advisories |
 
+State on 2026-12-03: the `ci.yml` Trivy filesystem scan fails on `main` dependencies
+(certifi, pyasn1, urllib3, 7 HIGH or CRITICAL findings with fixes available), so the
+`detect-and-test` check is red on every pull request until the dependency upgrade in
+the open pull request #18 lands.
+
 `ci.yml` also runs pytest, but with `|| true`, so it cannot fail the build on tests.
 Test failures are caught by `python-ci.yml`.
 
@@ -61,8 +66,10 @@ missed 21 case(s):
 GATE FAILED: hit_at_5 0.30 < 0.8
 ```
 
-In the pull request, the check `lint-test-eval` shows red and the failing step is named
-Quality gate. A live run is in the section "Proof that the gate blocks".
+In the pull request, the check `lint-test-eval` shows red. A degraded index fails two steps:
+Unit tests, because `tests/test_eval.py` asserts the same thresholds, and Quality gate, which
+prints the table above. Quality gate is set to run even when Unit tests fail so that its
+output is always shown. A live run is in the section "Proof that the gate blocks".
 
 ## Deployment
 
