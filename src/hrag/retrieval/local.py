@@ -13,7 +13,7 @@ from pathlib import Path
 from hrag.ports import Passage
 
 DATA = Path(__file__).resolve().parents[3] / "data" / "helsinki_service_points.csv"
-MAX_ROWS = 50_000
+MAX_ROWS = 5_000  # DELIBERATE REGRESSION, proof branch only
 
 
 class LocalRetriever:
