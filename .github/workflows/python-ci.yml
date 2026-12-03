@@ -20,5 +20,12 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Lint, test, eval
-        run: make lint test eval
+      - name: Lint
+        run: make lint
+
+      - name: Unit tests
+        run: make test
+
+      # Fails the build when hit_at_5 or citation_ok is below the thresholds in the harness.
+      - name: Quality gate
+        run: make eval

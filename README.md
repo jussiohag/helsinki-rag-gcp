@@ -10,7 +10,8 @@ Vertex AI Search and Gemini in europe-north1, with an evaluation gate in CI
 and a per-stage latency budget. Everything also runs locally with no cloud
 account.
 
-Evidence: [load test and scaling results](docs/scaling.md).
+Evidence: [load test and scaling results](docs/scaling.md) and
+[delivery pipeline with the eval gate](docs/pipeline.md).
 
 ## Features
 

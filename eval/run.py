@@ -18,6 +18,10 @@ from hrag.ports import Retriever
 
 GOLDEN_PATH = Path(__file__).resolve().parent / "golden.jsonl"
 K = 5
+# The only place thresholds are defined. CI (python-ci.yml, job lint-test-eval) fails below them.
+# hit_at_5 0.8: allows a few ambiguous place names on the 30-case set (24 of 30 must hit) while
+#   still failing a broken index, which scored 0.30 in the proof PR.
+# citation_ok 1.0: a cited id that was not retrieved is a fabricated source, so no slack.
 THRESHOLDS = {"hit_at_5": 0.8, "citation_ok": 1.0}
 
 
@@ -116,6 +120,15 @@ def gate_failed(result: EvalResult) -> bool:
     return result.citation_ok is not None and result.citation_ok < THRESHOLDS["citation_ok"]
 
 
+def _print_failures(result: EvalResult) -> None:
+    if result.hit_at_5 < THRESHOLDS["hit_at_5"]:
+        print()
+        print(f"GATE FAILED: hit_at_5 {result.hit_at_5:.2f} < {THRESHOLDS['hit_at_5']}")
+    if result.citation_ok is not None and result.citation_ok < THRESHOLDS["citation_ok"]:
+        print()
+        print(f"GATE FAILED: citation_ok {result.citation_ok:.2f} < {THRESHOLDS['citation_ok']}")
+
+
 def main() -> int:
     cases = load_golden(GOLDEN_PATH)
     generator = _load_generator()
@@ -127,6 +140,7 @@ def main() -> int:
 
     result = evaluate(cases, LocalRetriever(), generator)
     _print_table(result)
+    _print_failures(result)
 
     return 1 if gate_failed(result) else 0
 
