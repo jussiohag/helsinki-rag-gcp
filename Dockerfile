@@ -1,10 +1,9 @@
 FROM python:3.12-slim
 
-# The slim image can lag Debian security updates. Keep the OpenSSL libraries,
-# provider and command-line tools on the same patched release.
+# The slim base can lag Debian security updates. Upgrade installed packages
+# together so a new advisory doesn't require another list of library names.
 RUN apt-get update --error-on=any \
-    && apt-get install -y --no-install-recommends --only-upgrade \
-        libzstd1 libssl3t64 openssl openssl-provider-legacy \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # uv drives dependency resolution and the runtime venv; installed via pip so
