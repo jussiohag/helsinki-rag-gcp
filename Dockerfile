@@ -1,9 +1,10 @@
 FROM python:3.12-slim
 
-# Base-image security patches. Trivy fails the build on fixed HIGH findings,
-# and the slim tag lags the Debian security archive, so pull the patched
-# system packages before anything else.
-RUN apt-get update     && apt-get install -y --no-install-recommends libzstd1     && rm -rf /var/lib/apt/lists/*
+# The slim base can lag Debian security updates. Upgrade installed packages
+# together so a new advisory doesn't require another list of library names.
+RUN apt-get update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 # uv drives dependency resolution and the runtime venv; installed via pip so
 # we don't depend on an external image's COPY --from layer.
